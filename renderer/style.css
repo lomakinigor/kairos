@@ -83,11 +83,16 @@ body {
   width: fit-content;
 }
 
-.server-monitor {
+.monitor-tray {
   position: absolute;
   left: 50%;
   bottom: calc(14px * var(--widget-scale));
   transform: translateX(-50%);
+  display: flex;
+  gap: calc(4px * var(--widget-scale));
+}
+
+.server-monitor {
   display: grid;
   place-items: center;
   width: calc(28px * var(--widget-scale));

@@ -21,21 +21,28 @@ const widget        = document.getElementById('widget');
 const modeLabel     = document.getElementById('modeLabel');
 const notifContainer = document.getElementById('notif-container');
 const serverMonitor = document.getElementById('server-monitor');
+const regCloudMonitor = document.getElementById('reg-cloud-monitor');
 
-function renderServerMonitor(monitor) {
-  serverMonitor.hidden = !monitor || monitor.tone === 'hidden';
-  if (serverMonitor.hidden) return;
-  serverMonitor.className = `server-monitor ${monitor.tone}${monitor.blink ? ' blink' : ''}`;
-  serverMonitor.setAttribute('aria-label', monitor.label);
-  serverMonitor.title = monitor.label;
+function renderMonitor(button, monitor) {
+  button.hidden = !monitor || monitor.tone === 'hidden';
+  if (button.hidden) return;
+  button.className = `server-monitor ${monitor.tone}${monitor.blink ? ' blink' : ''}`;
+  button.setAttribute('aria-label', monitor.label);
+  button.title = monitor.label;
 }
+function renderServerMonitor(monitor) { renderMonitor(serverMonitor, monitor); }
 
 serverMonitor.addEventListener('click', event => {
   event.stopPropagation();
   ipcRenderer.send('open-server-monitor');
 });
+regCloudMonitor.addEventListener('click', event => {
+  event.stopPropagation();
+  ipcRenderer.send('open-reg-cloud');
+});
 
 ipcRenderer.on('server-monitor-updated', (_, monitor) => renderServerMonitor(monitor));
+ipcRenderer.on('reg-cloud-updated', (_, monitor) => renderMonitor(regCloudMonitor, monitor));
 
 // === Notification panels ===
 let _notifId = 0;
@@ -307,7 +314,7 @@ let dragging = false, dragX = 0, dragY = 0;
 
 document.addEventListener('mousedown', e => {
   if (e.button !== 0) return;
-  if (e.target.closest('#server-monitor')) return;
+  if (e.target.closest('.server-monitor')) return;
   if (e.target.closest('.notif-panel')) return;
   dragging = true;
   dragX = e.screenX;
@@ -349,4 +356,5 @@ document.addEventListener('contextmenu', e => {
 canvasSize = ipcRenderer.sendSync('get-canvas-size');
 resizeCanvases(canvasSize);
 renderServerMonitor(ipcRenderer.sendSync('get-server-monitor'));
+renderMonitor(regCloudMonitor, ipcRenderer.sendSync('get-reg-cloud'));
 requestAnimationFrame(frame);

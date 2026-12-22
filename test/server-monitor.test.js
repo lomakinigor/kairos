@@ -79,4 +79,5 @@ test('widget and main process expose the Weecere monitor workflow', () => {
   assert.match(subscriptionsHtml, /id="monitorUrl"/);
   assert.match(subscriptionsHtml, /id="monitorEnabled"/);
   assert.match(subscriptionsApp, /open-weecere-login/);
+  assert.match(main, /ipcMain\.on\('open-server-monitor', openWeecereLogin\)/);
 });

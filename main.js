@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Menu, Notification, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, Notification } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const fs = require('fs');
@@ -8,6 +8,7 @@ const { shouldShowReleaseNotes, isLegacyKairosElectronEntry, isDuplicateKairosSt
 const { dueReminderDays, reminderKey } = require('./lib/subscriptions');
 const { getServerMonitorStatus, isWeecereServerUrl, classifyWeecereError } = require('./lib/server-monitor');
 const { loadWeecerePage, readWeecerePaymentDate, waitForWeecerePaymentDate } = require('./lib/weecere-page');
+const { FINANCE_URL, getRegCloudStatus, readRegCloudFinance, waitForRegCloudFinance } = require('./lib/regru-cloud');
 
 const DEFAULT_ASSISTANT_API_URL = 'https://kairos-ai.kairos-stats-17184.workers.dev';
 
@@ -28,7 +29,7 @@ const DEFAULT_REMINDERS = [
   { id: 2,              type: 'interval', intervalMinutes: 60, message: 'Три глотка воды',               enabled: true },
 ];
 
-const DEFAULT_SUBSCRIPTIONS = { version: 1, subscriptions: [], notificationState: {} };
+const DEFAULT_SUBSCRIPTIONS = { version: 1, subscriptions: [], notificationState: {}, cloudMonitor: { enabled: false } };
 
 function loadJSON(file, fallback) {
   try {
@@ -86,11 +87,12 @@ function checkRemindersMain() {
 
 function loadSubscriptions() {
   const loaded = loadJSON(subscriptionsFile(), DEFAULT_SUBSCRIPTIONS);
-  if (!loaded || !Array.isArray(loaded.subscriptions)) return { version: 1, subscriptions: [], notificationState: {} };
+  if (!loaded || !Array.isArray(loaded.subscriptions)) return DEFAULT_SUBSCRIPTIONS;
   return {
     version: 1,
     subscriptions: loaded.subscriptions,
     notificationState: loaded.notificationState && typeof loaded.notificationState === 'object' ? loaded.notificationState : {},
+    cloudMonitor: loaded.cloudMonitor && typeof loaded.cloudMonitor === 'object' ? loaded.cloudMonitor : { enabled: false },
   };
 }
 
@@ -196,6 +198,52 @@ async function refreshWeecereMonitor() {
   }
 }
 
+function getRegCloudPayload() {
+  const monitor = loadSubscriptions().cloudMonitor;
+  const status = getRegCloudStatus(monitor);
+  if (status.tone === 'hidden') return status;
+  if (status.tone === 'gray') {
+    const reason = monitor.hourlyRub === 0 && monitor.status === 'ok' ? 'расход не определён' : 'не удалось проверить облачный счёт';
+    return { ...status, label: `Reg.ru · ${reason}` };
+  }
+  const days = Math.floor(status.hoursLeft / 24);
+  const hours = Math.floor(status.hoursLeft % 24);
+  return { ...status, label: `Reg.ru · ${monitor.balanceRub.toFixed(2).replace('.', ',')} ₽ · прогноз: ${days} дн. ${hours} ч. при текущем расходе` };
+}
+
+function publishRegCloudMonitor() {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('reg-cloud-updated', getRegCloudPayload());
+}
+
+function updateRegCloudMonitor(updater) {
+  const data = loadSubscriptions();
+  data.cloudMonitor = updater(data.cloudMonitor);
+  saveJSON(subscriptionsFile(), data);
+  if (subscriptionsWindow && !subscriptionsWindow.isDestroyed()) subscriptionsWindow.webContents.send('subscriptions-updated', data);
+  publishRegCloudMonitor();
+}
+
+async function refreshRegCloudMonitor() {
+  if (regCloudLoginWindow && !regCloudLoginWindow.isDestroyed()) return;
+  if (!loadSubscriptions().cloudMonitor.enabled) return publishRegCloudMonitor();
+  const reader = new BrowserWindow({
+    show: false,
+    webPreferences: { partition: 'persist:reg-cloud', nodeIntegration: false, contextIsolation: true, sandbox: true },
+  });
+  try {
+    await loadWeecerePage(reader, FINANCE_URL);
+    const finance = await waitForRegCloudFinance(reader.webContents);
+    if (!finance) {
+      const error = new Error('parse-failed'); error.code = 'parse-failed'; throw error;
+    }
+    updateRegCloudMonitor(current => ({ ...current, ...finance, status: 'ok', lastErrorCode: null, lastCheckedAt: new Date().toISOString() }));
+  } catch (error) {
+    updateRegCloudMonitor(current => ({ ...current, status: 'check-failed', lastErrorCode: classifyWeecereError(error), lastCheckedAt: new Date().toISOString() }));
+  } finally {
+    if (!reader.isDestroyed()) reader.destroy();
+  }
+}
+
 let mainWindow = null;
 let settingsWindow = null;
 let assistantWindow = null;
@@ -203,6 +251,7 @@ let subscriptionsWindow = null;
 let updatesWindow = null;
 let statsWindow = null;
 let weecereLoginWindow = null;
+let regCloudLoginWindow = null;
 let downloadedUpdate = null;
 let currentCanvasSize = 120;
 let _resizeGuard = false;
@@ -462,6 +511,38 @@ function openWeecereLogin() {
     if (!verifiedFromVisiblePage) refreshWeecereMonitor();
   });
 }
+function openRegCloudLogin() {
+  if (!loadSubscriptions().cloudMonitor.enabled) return;
+  if (regCloudLoginWindow) { regCloudLoginWindow.focus(); return; }
+  regCloudLoginWindow = new BrowserWindow({
+    width: 1050,
+    height: 760,
+    title: 'Kairos — Reg.ru Облако',
+    webPreferences: { partition: 'persist:reg-cloud', nodeIntegration: false, contextIsolation: true, sandbox: true },
+  });
+  const loginWindow = regCloudLoginWindow;
+  loginWindow.menuBarVisible = false;
+  let checking = false;
+  const checkVisiblePage = async () => {
+    if (checking || loginWindow.isDestroyed()) return;
+    checking = true;
+    try {
+      const finance = await readRegCloudFinance(loginWindow.webContents);
+      if (finance && !loginWindow.isDestroyed()) {
+        const current = loadSubscriptions().cloudMonitor;
+        if (current.status === 'ok' && current.balanceRub === finance.balanceRub && current.hourlyRub === finance.hourlyRub) return;
+        updateRegCloudMonitor(current => ({ ...current, ...finance, status: 'ok', lastErrorCode: null, lastCheckedAt: new Date().toISOString() }));
+      }
+    } catch (_) { /* The browser may still be navigating. */ }
+    finally { checking = false; }
+  };
+  const visibleCheckTimer = setInterval(checkVisiblePage, 1500);
+  loginWindow.loadURL(FINANCE_URL).catch(() => {});
+  loginWindow.on('closed', () => {
+    clearInterval(visibleCheckTimer);
+    regCloudLoginWindow = null;
+  });
+}
 function openAssistant() {
   if (assistantWindow) { assistantWindow.focus(); return; }
   assistantWindow = new BrowserWindow({
@@ -523,6 +604,8 @@ if (!gotLock) {
     setInterval(checkSubscriptionReminders, 20000);
     setTimeout(refreshWeecereMonitor, 4000);
     setInterval(refreshWeecereMonitor, 6 * 60 * 60 * 1000);
+    setTimeout(refreshRegCloudMonitor, 5000);
+    setInterval(refreshRegCloudMonitor, 6 * 60 * 60 * 1000);
     configureUpdater();
     setTimeout(maybeShowReleaseNotes, 1200);
     setTimeout(sendInstallationTelemetry, 5000);
@@ -565,15 +648,20 @@ ipcMain.on('save-subscriptions', (_, nextData) => {
     version: 1,
     subscriptions: nextData.subscriptions,
     notificationState: previous.notificationState,
+    cloudMonitor: previous.cloudMonitor,
   });
   publishServerMonitor();
 });
 ipcMain.on('get-server-monitor', event => { event.returnValue = getServerMonitorPayload(); });
-ipcMain.on('open-server-monitor', () => {
-  const subscription = trackedWeecereSubscription();
-  if (subscription && isWeecereServerUrl(subscription.monitor.url)) shell.openExternal(subscription.monitor.url);
-});
+ipcMain.on('open-server-monitor', openWeecereLogin);
 ipcMain.on('open-weecere-login', openWeecereLogin);
+ipcMain.on('get-reg-cloud', event => { event.returnValue = getRegCloudPayload(); });
+ipcMain.on('open-reg-cloud', openRegCloudLogin);
+ipcMain.on('open-reg-cloud-login', openRegCloudLogin);
+ipcMain.on('set-reg-cloud-enabled', (_, enabled) => {
+  updateRegCloudMonitor(current => ({ ...current, enabled: Boolean(enabled), status: 'auth-required' }));
+  if (enabled) openRegCloudLogin();
+});
 
 ipcMain.on('get-reminder-state', (event) => { event.returnValue = reminderState; });
 

@@ -22,6 +22,15 @@
 
     <p id="status" class="status" aria-live="polite"></p>
 
+    <section class="card" aria-labelledby="regCloudHeading">
+      <div class="card-header"><h2 id="regCloudHeading" class="service">Reg.ru Облако</h2><span id="regCloudState" class="due">Не подключено</span></div>
+      <p id="regCloudDetails" class="hint">Показывает остаток облачного счёта и прогноз при текущем расходе.</p>
+      <div class="card-actions">
+        <button id="regCloudToggle" class="button primary small" type="button">Подключить монитор</button>
+        <button id="regCloudLogin" class="button secondary small" type="button" hidden>Войти в Reg.ru</button>
+      </div>
+    </section>
+
     <section id="currentSubscription" class="current" hidden aria-labelledby="currentHeading">
       <div class="section-heading">
         <h2 id="currentHeading">Текущая подписка</h2>

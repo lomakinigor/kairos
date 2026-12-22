@@ -80,7 +80,35 @@ function renderCurrent(subscription) {
   $('currentCard').replaceChildren(card(subscription));
   $('currentSubscription').hidden = false;
 }
+function renderRegCloud() {
+  const monitor = store.cloudMonitor || { enabled: false };
+  $('regCloudToggle').textContent = monitor.enabled ? 'Отключить монитор' : 'Подключить монитор';
+  $('regCloudLogin').hidden = !monitor.enabled;
+  if (!monitor.enabled) {
+    $('regCloudState').textContent = 'Не подключено';
+    $('regCloudDetails').textContent = 'Показывает остаток облачного счёта и прогноз при текущем расходе.';
+    return;
+  }
+  if (monitor.status !== 'ok' || !Number.isFinite(monitor.balanceRub) || !Number.isFinite(monitor.hourlyRub)) {
+    $('regCloudState').textContent = 'Не проверено';
+    const reason = {
+      'auth-required': 'Войдите в Reg.ru через окно Kairos.',
+      'parse-failed': 'Баланс не найден на странице Reg.ru.',
+      timeout: 'Страница Reg.ru не загрузилась вовремя.',
+      network: 'Не удалось загрузить страницу Reg.ru.',
+    }[monitor.lastErrorCode] || 'Войдите в Reg.ru через окно Kairos, чтобы считать баланс.';
+    $('regCloudDetails').textContent = reason;
+    return;
+  }
+  const money = value => value.toFixed(2).replace('.', ',');
+  const hoursLeft = monitor.hourlyRub > 0 ? monitor.balanceRub / monitor.hourlyRub : null;
+  const forecast = hoursLeft === null ? 'расход не определён' : `хватит примерно на ${Math.floor(hoursLeft / 24)} дн. ${Math.floor(hoursLeft % 24)} ч.`;
+  $('regCloudState').textContent = `${money(monitor.balanceRub)} ₽`;
+  const checked = monitor.lastCheckedAt ? ` Проверено: ${new Date(monitor.lastCheckedAt).toLocaleString('ru-RU')}.` : '';
+  $('regCloudDetails').textContent = `Расход ${monitor.hourlyRub.toFixed(5).replace('.', ',')} ₽/час · ${forecast}. Прогноз зависит от текущего расхода.${checked}`;
+}
 function render() {
+  renderRegCloud();
   const list = $('subscriptionList'); list.replaceChildren();
   const items = sortSubscriptionsByNextPayment(store.subscriptions, localDate());
   $('count').textContent = items.length ? `${items.length}` : '';
@@ -115,6 +143,8 @@ $('pasteAccount').addEventListener('click', () => {
   $('currentSubscription').hidden = true; openEditor(null, value); setStatus('Совпадений нет — аккаунт вставлен в новую подписку.');
 });
 $('addSubscription').addEventListener('click', () => openEditor());
+$('regCloudToggle').addEventListener('click', () => ipcRenderer.send('set-reg-cloud-enabled', !store.cloudMonitor?.enabled));
+$('regCloudLogin').addEventListener('click', () => ipcRenderer.send('open-reg-cloud-login'));
 $('closeCurrent').addEventListener('click', () => { $('currentSubscription').hidden = true; });
 $('closeSubscriptionForm').addEventListener('click', () => { $('subscriptionForm').hidden = true; });
 document.querySelectorAll('[data-close-panel]').forEach(button => button.addEventListener('click', () => { $(button.dataset.closePanel).hidden = true; }));
