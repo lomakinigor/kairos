@@ -51,7 +51,9 @@ app.whenReady().then(async () => {
     const { size, baseWidth, baseHeight, width, height, centered, betweenDials, noBar, noCaption, grayLightWidth, greenLightWidth } = result;
     assert.equal(width, baseWidth, JSON.stringify(result));
     assert.equal(height, baseHeight, JSON.stringify(result));
-    assert.ok(Math.abs(greenLightWidth / grayLightWidth - 2.5) < 0.01, JSON.stringify(result));
+    const scale = Math.max(0.65, Math.min(1.75, size / 120));
+    assert.ok(Math.abs(greenLightWidth - 20 * scale) < 1, JSON.stringify(result));
+    assert.ok(Math.abs(grayLightWidth - greenLightWidth) < 1, JSON.stringify(result));
     assert.ok(centered && betweenDials && noBar && noCaption, JSON.stringify(result));
   }
   console.log('Centered Weecere circle verified at canvas sizes 50, 120 and 260.');

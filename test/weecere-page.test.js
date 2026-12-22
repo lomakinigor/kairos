@@ -51,6 +51,18 @@ test('waits through an aborted intermediate navigation to the final page', async
   await loadWeecerePage(window, serverUrl, 100);
 });
 
+test('continues when the document is ready but page resources never finish loading', async () => {
+  const webContents = new EventEmitter();
+  const window = {
+    webContents,
+    loadURL: () => {
+      setImmediate(() => webContents.emit('dom-ready'));
+      return new Promise(() => {});
+    },
+  };
+  await loadWeecerePage(window, serverUrl, 100);
+});
+
 test('rejects a real main-frame network failure and timeout', async () => {
   const webContents = new EventEmitter();
   const failed = {
