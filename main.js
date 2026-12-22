@@ -7,7 +7,7 @@ const { execFile } = require('child_process');
 const { shouldShowReleaseNotes, isLegacyKairosElectronEntry, isDuplicateKairosStartupEntry, shouldAutoInstallUpdate } = require('./lib/update-policy');
 const { dueReminderDays, reminderKey } = require('./lib/subscriptions');
 const { getServerMonitorStatus, isWeecereServerUrl, classifyWeecereError } = require('./lib/server-monitor');
-const { loadWeecerePage, readWeecerePaymentDate, waitForWeecerePaymentDate } = require('./lib/weecere-page');
+const { loadWeecerePage, readWeecereBilling, waitForWeecereBilling } = require('./lib/weecere-page');
 const { FINANCE_URL, getRegCloudStatus, readRegCloudFinance, waitForRegCloudFinance } = require('./lib/regru-cloud');
 
 const DEFAULT_ASSISTANT_API_URL = 'https://kairos-ai.kairos-stats-17184.workers.dev';
@@ -128,6 +128,7 @@ function trackedWeecereSubscription(data = loadSubscriptions()) {
 function monitorLabel(subscription, status) {
   const name = subscription.serviceName || 'VDS Weecere';
   if (status.tone === 'gray') {
+    if (subscription.monitor?.status === 'ok') return `${name} · баланс или цена сервера не найдены на странице`;
     const reason = {
       'auth-required': 'нужно войти в Weecere',
       'parse-failed': 'дата оплаты не найдена на странице',
@@ -138,7 +139,11 @@ function monitorLabel(subscription, status) {
     return `${name} · ${reason}`;
   }
   const [year, month, day] = subscription.nextPaymentDate.split('-');
-  return `${name} · оплачено до ${day}.${month}.${year}`;
+  const balance = subscription.monitor.balanceRub;
+  const price = subscription.monitor.priceRub;
+  if (!Number.isFinite(balance) || !Number.isFinite(price) || price <= 0) return `${name} · оплачено до ${day}.${month}.${year}`;
+  const periods = Math.floor(balance / price);
+  return `${name} · оплачено до ${day}.${month}.${year} · баланс ${balance.toFixed(2).replace('.', ',')} ₽, цена ${price.toFixed(2).replace('.', ',')} ₽/мес., хватит на ${periods} полн. мес. при этой цене; автопродление не подтверждено`;
 }
 
 function getServerMonitorPayload() {
@@ -178,15 +183,15 @@ async function refreshWeecereMonitor() {
     if (loadedUrl.hostname !== 'weecere.com' || loadedUrl.pathname.startsWith('/login')) {
       const error = new Error('auth-required'); error.code = 'auth-required'; throw error;
     }
-    const dueDate = await waitForWeecerePaymentDate(reader.webContents);
-    if (!dueDate) {
+    const billing = await waitForWeecereBilling(reader.webContents);
+    if (!billing?.paidUntil) {
       const error = new Error('parse-failed'); error.code = 'parse-failed'; throw error;
     }
     updateTrackedWeecereSubscription(subscription.id, current => ({
       ...current,
-      nextPaymentDate: dueDate,
-      accessUntil: dueDate,
-      monitor: { ...current.monitor, status: 'ok', lastErrorCode: null, lastCheckedAt: new Date().toISOString() },
+      nextPaymentDate: billing.paidUntil,
+      accessUntil: billing.paidUntil,
+      monitor: { ...current.monitor, balanceRub: billing.balanceRub, priceRub: billing.priceRub, status: 'ok', lastErrorCode: null, lastCheckedAt: new Date().toISOString() },
     }));
   } catch (error) {
     updateTrackedWeecereSubscription(subscription.id, current => ({
@@ -486,16 +491,17 @@ function openWeecereLogin() {
     if (checking || loginWindow.isDestroyed()) return;
     checking = true;
     try {
-      const dueDate = await readWeecerePaymentDate(loginWindow.webContents);
-      if (!dueDate || loginWindow.isDestroyed()) return;
+      const billing = await readWeecereBilling(loginWindow.webContents);
+      if (!billing?.paidUntil || loginWindow.isDestroyed()) return;
       verifiedFromVisiblePage = true;
       const current = trackedWeecereSubscription();
-      if (current?.id === subscription.id && current.nextPaymentDate === dueDate && current.monitor.status === 'ok') return;
+      if (current?.id === subscription.id && current.nextPaymentDate === billing.paidUntil && current.monitor.status === 'ok'
+        && current.monitor.balanceRub === billing.balanceRub && current.monitor.priceRub === billing.priceRub) return;
       updateTrackedWeecereSubscription(subscription.id, current => ({
         ...current,
-        nextPaymentDate: dueDate,
-        accessUntil: dueDate,
-        monitor: { ...current.monitor, status: 'ok', lastErrorCode: null, lastCheckedAt: new Date().toISOString() },
+        nextPaymentDate: billing.paidUntil,
+        accessUntil: billing.paidUntil,
+        monitor: { ...current.monitor, balanceRub: billing.balanceRub, priceRub: billing.priceRub, status: 'ok', lastErrorCode: null, lastCheckedAt: new Date().toISOString() },
       }));
     } catch (_) {
       // The browser may be navigating between login and the server page.

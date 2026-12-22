@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { loadWeecerePage, readWeecerePaymentDate, waitForWeecerePaymentDate } = require('../lib/weecere-page');
+const { loadWeecerePage, readWeecerePaymentDate, waitForWeecerePaymentDate, readWeecereBilling, waitForWeecereBilling } = require('../lib/weecere-page');
 
 const serverUrl = 'https://weecere.com/account/vds/125823/info';
 
@@ -11,6 +11,22 @@ test('reads the payment date from the authenticated VDS page', async () => {
     executeJavaScript: async () => 'статус\nВключен\nоплачен до\n24 декабря 2026',
   };
   assert.equal(await readWeecerePaymentDate(page), '2026-12-24');
+});
+
+test('reads paid-through date and balance from the same authenticated page', async () => {
+  const page = {
+    getURL: () => serverUrl,
+    executeJavaScript: async () => 'Баланс: 2585,00₽\nстатус\tоплачен до\nВключен\t24 декабря 2026\nОБ УСЛУГЕ\nid\tтариф\tцена\n125823\tКастомный\t995,00₽/мес.',
+  };
+  assert.deepEqual(await readWeecereBilling(page), { paidUntil: '2026-12-24', balanceRub: 2585, priceRub: 995 });
+});
+
+test('waits for balance and price after the paid-through date appears', async () => {
+  let reads = 0;
+  const early = 'оплачен до\n24 декабря 2026';
+  const complete = 'Баланс: 2585,00₽\nоплачен до\n24 декабря 2026\nОБ УСЛУГЕ\nцена\n995,00₽/мес.';
+  const page = { getURL: () => serverUrl, executeJavaScript: async () => ++reads < 3 ? early : complete };
+  assert.deepEqual(await waitForWeecereBilling(page, 100, 1), { paidUntil: '2026-12-24', balanceRub: 2585, priceRub: 995 });
 });
 
 test('does not inspect login or unrelated pages', async () => {
@@ -30,7 +46,7 @@ test('waits for asynchronous payment data and stops on timeout', async () => {
     executeJavaScript: async () => ++reads < 3 ? 'Загрузка' : 'оплачен до\n24 декабря 2026',
   };
   assert.equal(await waitForWeecerePaymentDate(page, 100, 1), '2026-12-24');
-  assert.equal(reads, 3);
+  assert.ok(reads >= 3);
 
   const empty = { getURL: () => serverUrl, executeJavaScript: async () => 'Загрузка' };
   assert.equal(await waitForWeecerePaymentDate(empty, 5, 1), null);

@@ -5,10 +5,12 @@ const {
   getServerMonitorStatus,
   isWeecereServerUrl,
   parseWeecerePaymentDate,
+  parseWeecereBalance,
+  parseWeecereMonthlyPrice,
   classifyWeecereError,
 } = require('../lib/server-monitor');
 
-const server = { serviceName: 'VDS Weecere', monitor: { enabled: true, url: 'https://weecere.com/account/vds/125823/info' } };
+const server = { serviceName: 'VDS Weecere', amount: '995', currency: 'руб', monitor: { enabled: true, status: 'ok', balanceRub: 0, priceRub: 995, url: 'https://weecere.com/account/vds/125823/info' } };
 
 test('maps server payment dates to the approved colours and blinking state', () => {
   assert.deepEqual(getServerMonitorStatus({ ...server, nextPaymentDate: '2026-12-10' }, '2026-12-01'), { tone: 'green', blink: false, daysUntil: 9 });
@@ -22,6 +24,28 @@ test('maps server payment dates to the approved colours and blinking state', () 
 test('keeps an unverified server neutral instead of showing a paid status', () => {
   assert.deepEqual(getServerMonitorStatus({ ...server, monitor: { ...server.monitor, status: 'auth-required' }, nextPaymentDate: '2026-12-10' }, '2026-12-01'), { tone: 'gray', blink: false, daysUntil: null });
   assert.deepEqual(getServerMonitorStatus({ ...server, monitor: { enabled: false }, nextPaymentDate: '2026-12-10' }, '2026-12-01'), { tone: 'hidden', blink: false, daysUntil: null });
+});
+
+test('reads the Weecere account balance without confusing it with the server date', () => {
+  const page = 'Баланс: 2585,00₽\nИНФОРМАЦИЯ\nстатус\tоплачен до\nВключен\t24 декабря 2026';
+  assert.equal(parseWeecereBalance(page), 2585);
+  assert.equal(parseWeecerePaymentDate(page), '2026-12-24');
+  assert.equal(parseWeecereBalance('Баланс: —\nОплачен до 24 декабря 2026'), null);
+});
+
+test('reads the current monthly server price from the service details', () => {
+  assert.equal(parseWeecereMonthlyPrice('ОБ УСЛУГЕ\nid\tтариф\tцена\n125823\tКастомный\t995,00₽/мес.'), 995);
+  assert.equal(parseWeecereMonthlyPrice('ОБ УСЛУГЕ\nцена\n995,00 ₽/мес.'), 995);
+  assert.equal(parseWeecereMonthlyPrice('Цена другого товара 995,00₽/мес.'), null);
+});
+
+test('sufficient balance prevents a false red warning before renewal is confirmed', () => {
+  const funded = { ...server, nextPaymentDate: '2026-12-24', monitor: { ...server.monitor, balanceRub: 2585 } };
+  assert.equal(getServerMonitorStatus(funded, '2026-12-22').tone, 'yellow');
+  assert.equal(getServerMonitorStatus(funded, '2026-12-22').blink, false);
+  assert.equal(getServerMonitorStatus(funded, '2026-12-25').tone, 'red');
+  assert.equal(getServerMonitorStatus(funded, '2026-12-25').blink, true);
+  assert.equal(getServerMonitorStatus({ ...funded, monitor: { ...funded.monitor, balanceRub: null } }, '2026-12-22').tone, 'gray');
 });
 
 test('accepts only the Weecere server page and parses labelled billing dates', () => {

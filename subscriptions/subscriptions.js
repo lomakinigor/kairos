@@ -64,6 +64,13 @@ function card(subscription) {
   node.append(copyRow('Последняя карта', subscription.lastPayment?.paymentMethod || 'ещё не отмечена'));
   node.append(copyRow('Следующий платёж', subscription.nextPaymentDate || '—'));
   if (subscription.monitor?.enabled) node.append(textElement('div', 'Статус сервера показан в виджете', 'hint'));
+  if (subscription.monitor?.enabled && subscription.monitor.provider === 'weecere'
+    && Number.isFinite(subscription.monitor.balanceRub) && Number.isFinite(subscription.monitor.priceRub)
+    && subscription.monitor.priceRub > 0) {
+    const money = value => value.toFixed(2).replace('.', ',');
+    const periods = Math.floor(subscription.monitor.balanceRub / subscription.monitor.priceRub);
+    node.append(textElement('div', `Баланс Weecere: ${money(subscription.monitor.balanceRub)} ₽ · цена сервера: ${money(subscription.monitor.priceRub)} ₽/мес. · хватит на ${periods} полн. мес. при этой цене. Автопродление не подтверждено.`, 'hint'));
+  }
   if (subscription.lastPayment?.paidAt) node.append(textElement('div', `Последняя оплата: ${subscription.lastPayment.paidAt} · доступ до ${subscription.lastPayment.paidThrough}`, 'hint'));
   const actions = document.createElement('div'); actions.className = 'card-actions';
   const edit = textElement('button', 'Изменить', 'button secondary small'); edit.type = 'button'; edit.onclick = () => openEditor(subscription);
@@ -105,7 +112,7 @@ function renderRegCloud() {
   const forecast = hoursLeft === null ? 'расход не определён' : `хватит примерно на ${Math.floor(hoursLeft / 24)} дн. ${Math.floor(hoursLeft % 24)} ч.`;
   $('regCloudState').textContent = `${money(monitor.balanceRub)} ₽`;
   const checked = monitor.lastCheckedAt ? ` Проверено: ${new Date(monitor.lastCheckedAt).toLocaleString('ru-RU')}.` : '';
-  $('regCloudDetails').textContent = `Расход ${monitor.hourlyRub.toFixed(5).replace('.', ',')} ₽/час · ${forecast}. Прогноз зависит от текущего расхода.${checked}`;
+  $('regCloudDetails').textContent = `Расход ${String(monitor.hourlyRub).replace('.', ',')} ₽/час · ${forecast}. Прогноз зависит от текущего расхода.${checked}`;
 }
 function render() {
   renderRegCloud();
