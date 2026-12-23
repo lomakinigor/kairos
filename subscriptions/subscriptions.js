@@ -31,6 +31,10 @@ function dueLabel(subscription) {
   if (days === 1) return 'завтра';
   return `через ${days} дн.`;
 }
+function displayDate(date) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date || '');
+  return match ? `${match[3]}.${match[2]}.${match[1]}` : date;
+}
 function textElement(tag, text, className) {
   const node = document.createElement(tag);
   node.textContent = text;
@@ -53,12 +57,16 @@ function copyRow(label, value) {
   row.append(content, copy);
   return row;
 }
-function card(subscription) {
-  const node = document.createElement('article');
+function card(subscription, expanded = false) {
+  const node = document.createElement('details');
   node.className = `card ${subscription.status === 'cancelled' ? 'cancelled' : ''} ${daysUntil(subscription.nextPaymentDate) < 0 && subscription.status !== 'cancelled' ? 'overdue' : ''}`;
-  const header = document.createElement('div'); header.className = 'card-header';
-  header.append(textElement('div', subscription.serviceName, 'service'), textElement('div', subscription.status === 'cancelled' ? 'отменена' : dueLabel(subscription), 'due'));
-  node.append(header);
+  node.dataset.subscriptionId = subscription.id;
+  node.open = expanded;
+  const summary = document.createElement('summary'); summary.className = 'subscription-summary';
+  const account = textElement('span', subscription.accountLabel || '—', 'summary-account'); account.title = subscription.accountLabel || '';
+  const due = subscription.status === 'cancelled' ? 'отменена' : subscription.nextPaymentDate ? `${dueLabel(subscription)} · ${displayDate(subscription.nextPaymentDate)}` : dueLabel(subscription);
+  summary.append(textElement('span', subscription.serviceName, 'service'), account, textElement('span', due, 'summary-due'), textElement('span', '⌄', 'summary-chevron'));
+  node.append(summary);
   node.append(copyRow('Аккаунт', subscription.accountLabel));
   if (subscription.amount || subscription.currency) node.append(copyRow('Сумма', [subscription.amount, subscription.currency].filter(Boolean).join(' ')));
   node.append(copyRow('Последняя карта', subscription.lastPayment?.paymentMethod || 'ещё не отмечена'));
@@ -84,7 +92,7 @@ function card(subscription) {
   return node;
 }
 function renderCurrent(subscription) {
-  $('currentCard').replaceChildren(card(subscription));
+  $('currentCard').replaceChildren(card(subscription, true));
   $('currentSubscription').hidden = false;
 }
 function renderRegCloud() {
@@ -116,11 +124,13 @@ function renderRegCloud() {
 }
 function render() {
   renderRegCloud();
-  const list = $('subscriptionList'); list.replaceChildren();
+  const list = $('subscriptionList');
+  const expandedIds = new Set([...list.querySelectorAll('details[open]')].map(node => node.dataset.subscriptionId));
+  list.replaceChildren();
   const items = sortSubscriptionsByNextPayment(store.subscriptions, localDate());
   $('count').textContent = items.length ? `${items.length}` : '';
   $('emptyState').hidden = items.length > 0;
-  items.forEach(item => list.appendChild(card(item)));
+  items.forEach(item => list.appendChild(card(item, expandedIds.has(item.id))));
 }
 function resetEditor() {
   $('subscriptionEditor').reset(); $('editId').value = ''; $('nextPaymentDate').value = localDate(); $('formHeading').textContent = 'Новая подписка';
@@ -146,7 +156,7 @@ $('pasteAccount').addEventListener('click', () => {
   if (!value) { setStatus('Сначала скопируйте email, логин или метку аккаунта.'); return; }
   const matches = findSubscriptionsByAccount(store.subscriptions, value);
   if (matches.length === 1) { renderCurrent(matches[0]); setStatus('Найдена существующая подписка.'); return; }
-  if (matches.length > 1) { $('currentCard').replaceChildren(...matches.map(card)); $('currentSubscription').hidden = false; setStatus('Найдено несколько совпадений — выберите нужную карточку.'); return; }
+  if (matches.length > 1) { $('currentCard').replaceChildren(...matches.map(item => card(item, true))); $('currentSubscription').hidden = false; setStatus('Найдено несколько совпадений — выберите нужную карточку.'); return; }
   $('currentSubscription').hidden = true; openEditor(null, value); setStatus('Совпадений нет — аккаунт вставлен в новую подписку.');
 });
 $('addSubscription').addEventListener('click', () => openEditor());

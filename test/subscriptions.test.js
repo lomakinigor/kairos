@@ -131,6 +131,6 @@ test('subscription inputs use the standard editing context menu and window is no
   const main = fs.readFileSync(path.join(root, 'main.js'), 'utf8');
   const windowBlock = main.slice(main.indexOf('function openSubscriptions()'), main.indexOf('function openAssistant()'));
   assert.match(windowBlock, /subscriptionsWindow\.webContents\.on\('context-menu'/);
-  assert.match(windowBlock, /role: 'paste'/);
+  assert.match(windowBlock, /showEditingMenu\(subscriptionsWindow, params\)/);
   assert.doesNotMatch(windowBlock, /alwaysOnTop/);
 });

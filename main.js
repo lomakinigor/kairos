@@ -9,6 +9,7 @@ const { dueReminderDays, reminderKey } = require('./lib/subscriptions');
 const { getServerMonitorStatus, isWeecereServerUrl, classifyWeecereError } = require('./lib/server-monitor');
 const { loadWeecerePage, readWeecereBilling, waitForWeecereBilling } = require('./lib/weecere-page');
 const { FINANCE_URL, getRegCloudStatus, readRegCloudFinance, waitForRegCloudFinance } = require('./lib/regru-cloud');
+const { editingMenuItems } = require('./lib/edit-menu');
 
 const DEFAULT_ASSISTANT_API_URL = 'https://kairos-ai.kairos-stats-17184.workers.dev';
 
@@ -442,6 +443,11 @@ function openSettings() {
   settingsWindow.on('closed', () => { settingsWindow = null; });
 }
 
+function showEditingMenu(window, params) {
+  const items = editingMenuItems(params);
+  if (items.length) Menu.buildFromTemplate(items).popup({ window });
+}
+
 function openSubscriptions() {
   if (subscriptionsWindow) { subscriptionsWindow.focus(); return; }
   subscriptionsWindow = new BrowserWindow({
@@ -455,20 +461,7 @@ function openSubscriptions() {
     webPreferences: { nodeIntegration: true, contextIsolation: false },
   });
   subscriptionsWindow.menuBarVisible = false;
-  subscriptionsWindow.webContents.on('context-menu', (_event, params) => {
-    if (!params.isEditable) return;
-    Menu.buildFromTemplate([
-      { label: 'Отменить', role: 'undo' },
-      { label: 'Повторить', role: 'redo' },
-      { type: 'separator' },
-      { label: 'Вырезать', role: 'cut' },
-      { label: 'Копировать', role: 'copy' },
-      { label: 'Вставить', role: 'paste' },
-      { label: 'Удалить', role: 'delete' },
-      { type: 'separator' },
-      { label: 'Выделить всё', role: 'selectAll' },
-    ]).popup({ window: subscriptionsWindow });
-  });
+  subscriptionsWindow.webContents.on('context-menu', (_event, params) => showEditingMenu(subscriptionsWindow, params));
   subscriptionsWindow.loadFile(path.join(__dirname, 'subscriptions', 'subscriptions.html'));
   subscriptionsWindow.on('closed', () => { subscriptionsWindow = null; });
 }
@@ -565,6 +558,7 @@ function openAssistant() {
     },
   });
   assistantWindow.menuBarVisible = false;
+  assistantWindow.webContents.on('context-menu', (_event, params) => showEditingMenu(assistantWindow, params));
   assistantWindow.loadFile(path.join(__dirname, 'assistant', 'assistant.html'));
   assistantWindow.on('closed', () => { assistantWindow = null; });
 }
