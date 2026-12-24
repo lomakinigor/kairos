@@ -1,6 +1,6 @@
 {
   "name": "kairos",
-  "version": "1.2.15",
+  "version": "1.2.16",
   "description": "Desktop clock widget — local time + 45-min work/break timer",
   "main": "main.js",
   "scripts": {

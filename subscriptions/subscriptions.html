@@ -22,14 +22,16 @@
 
     <p id="status" class="status" aria-live="polite"></p>
 
-    <section class="card" aria-labelledby="regCloudHeading">
-      <div class="card-header"><h2 id="regCloudHeading" class="service">Reg.ru Облако</h2><span id="regCloudState" class="due">Не подключено</span></div>
+    <details id="regCloudCard" class="card" aria-labelledby="regCloudHeading">
+      <summary class="subscription-summary reg-cloud-summary"><span id="regCloudHeading" class="service">Reg.ru Облако</span><span id="regCloudState" class="summary-due">Не подключено</span><span class="summary-chevron">⌄</span></summary>
       <p id="regCloudDetails" class="hint">Показывает остаток облачного счёта и прогноз при текущем расходе.</p>
       <div class="card-actions">
         <button id="regCloudToggle" class="button primary small" type="button">Подключить монитор</button>
         <button id="regCloudLogin" class="button secondary small" type="button" hidden>Войти в Reg.ru</button>
       </div>
-    </section>
+    </details>
+    <div id="pinnedSubscription" class="list pinned-subscription"></div>
+    <button id="addWeecereServer" class="button secondary small" type="button" hidden>+ Сервер Weecere</button>
 
     <section id="currentSubscription" class="current" hidden aria-labelledby="currentHeading">
       <div class="section-heading">
@@ -47,8 +49,10 @@
         <label>Аккаунт<input id="accountLabel" required maxlength="120" placeholder="email, логин или метка"></label>
         <div class="grid two"><label>Сумма <span>(необязательно)</span><input id="amount" inputmode="decimal" maxlength="20" placeholder="20"></label><label>Валюта <span>(необязательно)</span><input id="currency" maxlength="12" placeholder="USD"></label></div>
         <label>Следующий платёж<input id="nextPaymentDate" type="date" required></label>
-        <label>Страница сервера Weecere <span>(необязательно)</span><input id="monitorUrl" type="url" maxlength="300" placeholder="https://weecere.com/account/vds/.../info"></label>
-        <label><input id="monitorEnabled" type="checkbox"> Показывать статус оплаты сервера в виджете</label>
+        <div id="weecereFields" class="weecere-fields" hidden>
+          <label>Страница сервера Weecere <span>(необязательно)</span><input id="monitorUrl" type="url" maxlength="300" placeholder="https://weecere.com/account/vds/.../info"></label>
+          <label><input id="monitorEnabled" type="checkbox"> Показывать статус оплаты сервера в виджете</label>
+        </div>
         <div class="form-actions"><button type="submit" class="button primary">Сохранить</button></div>
       </form>
     </section>

@@ -57,15 +57,22 @@ function copyRow(label, value) {
   row.append(content, copy);
   return row;
 }
-function card(subscription, expanded = false) {
+function card(subscription, expanded = false, pinned = false) {
   const node = document.createElement('details');
   node.className = `card ${subscription.status === 'cancelled' ? 'cancelled' : ''} ${daysUntil(subscription.nextPaymentDate) < 0 && subscription.status !== 'cancelled' ? 'overdue' : ''}`;
   node.dataset.subscriptionId = subscription.id;
   node.open = expanded;
-  const summary = document.createElement('summary'); summary.className = 'subscription-summary';
+  const summary = document.createElement('summary'); summary.className = `subscription-summary${pinned ? ' server-summary' : ''}`;
   const account = textElement('span', subscription.accountLabel || '—', 'summary-account'); account.title = subscription.accountLabel || '';
   const due = subscription.status === 'cancelled' ? 'отменена' : subscription.nextPaymentDate ? `${dueLabel(subscription)} · ${displayDate(subscription.nextPaymentDate)}` : dueLabel(subscription);
-  summary.append(textElement('span', subscription.serviceName, 'service'), account, textElement('span', due, 'summary-due'), textElement('span', '⌄', 'summary-chevron'));
+  const service = textElement('span', pinned ? `Weecere · ${subscription.serviceName}` : subscription.serviceName, 'service'); service.title = subscription.serviceName;
+  summary.append(service, account, textElement('span', due, 'summary-due'));
+  if (pinned) {
+    const balance = subscription.monitor?.status === 'ok' && Number.isFinite(subscription.monitor.balanceRub)
+      ? `${subscription.monitor.balanceRub.toFixed(2).replace('.', ',')} ₽` : 'Не проверено';
+    summary.append(textElement('span', balance, 'summary-due'));
+  }
+  summary.append(textElement('span', '⌄', 'summary-chevron'));
   node.append(summary);
   node.append(copyRow('Аккаунт', subscription.accountLabel));
   if (subscription.amount || subscription.currency) node.append(copyRow('Сумма', [subscription.amount, subscription.currency].filter(Boolean).join(' ')));
@@ -125,24 +132,35 @@ function renderRegCloud() {
 function render() {
   renderRegCloud();
   const list = $('subscriptionList');
-  const expandedIds = new Set([...list.querySelectorAll('details[open]')].map(node => node.dataset.subscriptionId));
+  const pinned = $('pinnedSubscription');
+  const expandedIds = new Set([...document.querySelectorAll('#subscriptionList details[open], #pinnedSubscription details[open]')].map(node => node.dataset.subscriptionId));
   list.replaceChildren();
   const items = sortSubscriptionsByNextPayment(store.subscriptions, localDate());
-  $('count').textContent = items.length ? `${items.length}` : '';
+  const server = items.find(item => item.monitor?.enabled && isWeecereServerUrl(item.monitor?.url))
+    || items.find(item => isWeecereServerUrl(item.monitor?.url));
+  pinned.replaceChildren(...(server ? [card(server, expandedIds.has(server.id), true)] : []));
+  $('addWeecereServer').hidden = Boolean(server);
+  $('count').textContent = items.length ? `${items.length - (server ? 1 : 0)}` : '';
   $('emptyState').hidden = items.length > 0;
-  items.forEach(item => list.appendChild(card(item, expandedIds.has(item.id))));
+  items.filter(item => item.id !== server?.id).forEach(item => list.appendChild(card(item, expandedIds.has(item.id))));
 }
 function resetEditor() {
   $('subscriptionEditor').reset(); $('editId').value = ''; $('nextPaymentDate').value = localDate(); $('formHeading').textContent = 'Новая подписка';
 }
-function openEditor(subscription = null, account = '') {
+function openEditor(subscription = null, account = '', newServer = false) {
   resetEditor();
+  const serverMode = newServer || isWeecereServerUrl(subscription?.monitor?.url);
+  $('weecereFields').hidden = !serverMode;
+  $('monitorUrl').required = serverMode;
   if (subscription) {
     $('formHeading').textContent = 'Изменить подписку';
     $('editId').value = subscription.id; $('serviceName').value = subscription.serviceName; $('accountLabel').value = subscription.accountLabel;
     $('amount').value = subscription.amount || ''; $('currency').value = subscription.currency || ''; $('nextPaymentDate').value = subscription.nextPaymentDate || localDate();
     $('monitorUrl').value = subscription.monitor?.url || ''; $('monitorEnabled').checked = Boolean(subscription.monitor?.enabled);
-  } else $('accountLabel').value = account;
+  } else {
+    $('accountLabel').value = account;
+    if (newServer) { $('formHeading').textContent = 'Новый сервер Weecere'; $('serviceName').value = 'Сервер Weecere'; $('monitorEnabled').checked = true; }
+  }
   $('subscriptionForm').hidden = false; $('serviceName').focus();
 }
 function openPayment(subscription) {
@@ -160,6 +178,7 @@ $('pasteAccount').addEventListener('click', () => {
   $('currentSubscription').hidden = true; openEditor(null, value); setStatus('Совпадений нет — аккаунт вставлен в новую подписку.');
 });
 $('addSubscription').addEventListener('click', () => openEditor());
+$('addWeecereServer').addEventListener('click', () => openEditor(null, '', true));
 $('regCloudToggle').addEventListener('click', () => ipcRenderer.send('set-reg-cloud-enabled', !store.cloudMonitor?.enabled));
 $('regCloudLogin').addEventListener('click', () => ipcRenderer.send('open-reg-cloud-login'));
 $('closeCurrent').addEventListener('click', () => { $('currentSubscription').hidden = true; });
@@ -169,8 +188,8 @@ $('paymentPeriod').addEventListener('change', () => { $('paidThroughRow').hidden
 $('subscriptionEditor').addEventListener('submit', event => {
   event.preventDefault();
   const id = $('editId').value || crypto.randomUUID();
-  const monitorUrl = $('monitorUrl').value.trim();
-  const monitorEnabled = $('monitorEnabled').checked;
+  const monitorUrl = $('weecereFields').hidden ? '' : $('monitorUrl').value.trim();
+  const monitorEnabled = !$('weecereFields').hidden && $('monitorEnabled').checked;
   if (monitorEnabled && !isWeecereServerUrl(monitorUrl)) { setStatus('Укажите ссылку на страницу сервера Weecere.'); return; }
   const previous = store.subscriptions.find(item => item.id === id);
   const record = { id, serviceName: $('serviceName').value.trim(), accountLabel: $('accountLabel').value.trim(), amount: $('amount').value.trim(), currency: $('currency').value.trim(), nextPaymentDate: $('nextPaymentDate').value, accessUntil: $('nextPaymentDate').value, status: 'active', remindersEnabled: true, monitor: { provider: 'weecere', url: monitorUrl, enabled: monitorEnabled, status: previous?.monitor?.status || 'auth-required', lastCheckedAt: previous?.monitor?.lastCheckedAt || null } };
