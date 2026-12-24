@@ -31,9 +31,17 @@ app.whenReady().then(async () => {
   }))()`);
   assert.equal(pinned.regClosed, true);
   assert.match(pinned.regSummary, /351,69 ₽/);
+  assert.match(pinned.regSummary, /11 дн\. 2 ч\./);
   assert.match(pinned.server, /Сервер US/);
   assert.match(pinned.server, /595,00 ₽/);
   assert.equal(pinned.otherCount, 1);
+  window.webContents.send('subscriptions-updated', { ...store, cloudMonitor: { ...store.cloudMonitor, hourlyRub: 0 } });
+  await new Promise(resolve => setTimeout(resolve, 50));
+  const noSpend = await window.webContents.executeJavaScript(`document.querySelector('#regCloudState').innerText`);
+  assert.match(noSpend, /351,69 ₽/);
+  assert.doesNotMatch(noSpend, /дн\./);
+  window.webContents.send('subscriptions-updated', store);
+  await new Promise(resolve => setTimeout(resolve, 50));
   await window.webContents.executeJavaScript(`document.querySelector('#regCloudCard summary').click()`);
   assert.equal(await window.webContents.executeJavaScript(`document.querySelector('#regCloudCard').open`), true);
   await window.webContents.executeJavaScript(`document.querySelector('#regCloudCard summary').click()`);
@@ -45,9 +53,11 @@ app.whenReady().then(async () => {
     window.setSize(width, 760);
     const layout = await window.webContents.executeJavaScript(`(() => {
       const summaries = [...document.querySelectorAll('#regCloudCard summary, #pinnedSubscription summary, #subscriptionList summary')];
-      return { heights: summaries.map(node => node.getBoundingClientRect().height), overflow: document.documentElement.scrollWidth > window.innerWidth };
+      const regState = document.querySelector('#regCloudState');
+      return { heights: summaries.map(node => node.getBoundingClientRect().height), regTextFits: regState.scrollWidth <= regState.clientWidth, overflow: document.documentElement.scrollWidth > window.innerWidth };
     })()`);
     assert.equal(layout.overflow, false);
+    assert.equal(layout.regTextFits, true);
     assert.ok(layout.heights.every(height => height < 40), `Summaries should fit on one line at ${width}px`);
   }
   await window.webContents.executeJavaScript(`document.querySelector('#subscriptionList summary').click()`);

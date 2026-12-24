@@ -34,7 +34,7 @@ input:focus, select:focus { border-color: rgba(255,160,48,.7); outline: none; }
 .card { background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.1); border-radius: 11px; padding: 14px; }
 .card.overdue { border-color: rgba(255,92,92,.5); }.card.cancelled { opacity: .55; }
 .subscription-summary { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.2fr) 170px 12px; align-items: center; gap: 8px; cursor: pointer; list-style: none; }
-.reg-cloud-summary { grid-template-columns: minmax(0,1fr) 170px 12px; }
+.reg-cloud-summary { grid-template-columns: minmax(0,1fr) 230px 12px; }
 .server-summary { grid-template-columns: minmax(0,1fr) minmax(0,1fr) 160px 90px 12px; }
 .pinned-subscription { margin-top: 9px; }
 .weecere-fields:not([hidden]) { display: grid; gap: 11px; }

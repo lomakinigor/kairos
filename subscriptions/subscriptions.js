@@ -125,7 +125,8 @@ function renderRegCloud() {
   const money = value => value.toFixed(2).replace('.', ',');
   const hoursLeft = monitor.hourlyRub > 0 ? monitor.balanceRub / monitor.hourlyRub : null;
   const forecast = hoursLeft === null ? 'расход не определён' : `хватит примерно на ${Math.floor(hoursLeft / 24)} дн. ${Math.floor(hoursLeft % 24)} ч.`;
-  $('regCloudState').textContent = `${money(monitor.balanceRub)} ₽`;
+  $('regCloudState').textContent = hoursLeft === null ? `${money(monitor.balanceRub)} ₽`
+    : `≈ ${Math.floor(hoursLeft / 24)} дн. ${Math.floor(hoursLeft % 24)} ч. · ${money(monitor.balanceRub)} ₽`;
   const checked = monitor.lastCheckedAt ? ` Проверено: ${new Date(monitor.lastCheckedAt).toLocaleString('ru-RU')}.` : '';
   $('regCloudDetails').textContent = `Расход ${String(monitor.hourlyRub).replace('.', ',')} ₽/час · ${forecast}. Прогноз зависит от текущего расхода.${checked}`;
 }
